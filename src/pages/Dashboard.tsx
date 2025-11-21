@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +15,9 @@ interface LinkData {
   last_clicked: string | null;
   created_at: string;
 }
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 const Dashboard = () => {
   const [links, setLinks] = useState<LinkData[]>([]);
@@ -34,12 +36,19 @@ const Dashboard = () => {
 
   const fetchLinks = async () => {
     try {
-      const { data, error } = await supabase
-        .from("links")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/links`, {
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+      });
 
-      if (error) throw error;
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to fetch links');
+      }
+
+      const data = await response.json();
       setLinks(data || []);
     } catch (error: any) {
       toast({
@@ -89,38 +98,40 @@ const Dashboard = () => {
     setSubmitting(true);
 
     try {
-      let code = customCode;
-      
-      if (!code) {
-        // Generate random code
-        const { data: generatedCode, error: genError } = await supabase
-          .rpc("generate_short_code");
-        
-        if (genError) throw genError;
-        code = generatedCode;
-      }
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/links`, {
+        method: 'POST',
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          url,
+          code: customCode.trim() || undefined,
+        }),
+      });
 
-      const { data, error } = await supabase
-        .from("links")
-        .insert({ code, url })
-        .select()
-        .single();
+      const data = await response.json();
 
-      if (error) {
-        if (error.code === "23505") {
+      if (!response.ok) {
+        if (response.status === 409) {
           toast({
-            title: "Code Already Exists",
-            description: "This code is already taken. Please try another.",
+            title: "Code Already Taken",
+            description: data.error || "This custom code is already in use. Please try another.",
             variant: "destructive",
           });
-          return;
+        } else {
+          toast({
+            title: "Error",
+            description: data.error || "Failed to create link",
+            variant: "destructive",
+          });
         }
-        throw error;
+        return;
       }
 
       toast({
         title: "Success!",
-        description: `Link created: ${baseUrl}/${code}`,
+        description: `Link created: ${baseUrl}/${data.code}`,
       });
 
       setUrl("");
@@ -139,12 +150,18 @@ const Dashboard = () => {
 
   const handleDelete = async (code: string) => {
     try {
-      const { error } = await supabase
-        .from("links")
-        .delete()
-        .eq("code", code);
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/links-by-code/${code}`, {
+        method: 'DELETE',
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+      });
 
-      if (error) throw error;
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || 'Failed to delete link');
+      }
 
       toast({
         title: "Deleted",
