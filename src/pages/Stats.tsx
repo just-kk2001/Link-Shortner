@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
@@ -14,6 +13,9 @@ interface LinkData {
   last_clicked: string | null;
   created_at: string;
 }
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 const Stats = () => {
   const { code } = useParams<{ code: string }>();
@@ -33,14 +35,15 @@ const Stats = () => {
 
   const fetchLinkStats = async () => {
     try {
-      const { data, error } = await supabase
-        .from("links")
-        .select("*")
-        .eq("code", code)
-        .single();
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/links-by-code/${code}`, {
+        headers: {
+          'apikey': SUPABASE_KEY,
+          'Content-Type': 'application/json',
+        },
+      });
 
-      if (error) {
-        if (error.code === "PGRST116") {
+      if (!response.ok) {
+        if (response.status === 404) {
           toast({
             title: "Not Found",
             description: "This link does not exist",
@@ -49,9 +52,11 @@ const Stats = () => {
           navigate("/");
           return;
         }
-        throw error;
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to fetch link');
       }
 
+      const data = await response.json();
       setLink(data);
     } catch (error: any) {
       toast({
